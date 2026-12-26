@@ -105,22 +105,19 @@ def generate_human_comment(title, summary):
     chosen_style = random.choice(styles)
 
     prompt = f"""
-You are a regular, everyday YouTube viewer leaving a comment on a video or Short.
-Video Title: {title}
-Caption / Description: {summary[:450]}
+Kamu adalah penonton YouTube yang ramah dan aktif. Tugasmu menulis 1 komentar singkat (1 kalimat natural, maksimal 15 kata) untuk video/Shorts ini.
 
-Task: Write 1 natural, human-sounding comment in clear, simple English that directly relates to the title and caption above.
-Style for this comment: {chosen_style}
+Judul Video: {video_title}
+Deskripsi / Caption: {video_description[:300]}
 
-Strict Rules:
-- MUST be written in simple, easy-to-understand English.
-- Length: Medium—not too short and not too long (aim for 1 to 2 short sentences, roughly 8 to 22 words).
-- Punctuation: Use correct, natural punctuation. If it is a question, make sure it ends with a question mark (?).
-- Include 1 to 2 emojis that naturally match the topic or mood of the video (vary your emojis; do not always use 🔥 or 👍).
-- Do NOT sound like an AI, bot, or textbook. No overly formal phrasing.
-- Avoid cliché openers like "Great video!", "Love this content!", "This is so informative", "Thanks for sharing", or "Wow amazing!".
-- No hashtags.
-- Output ONLY the comment text itself, without quotation marks.
+ATURAN WAJIB:
+1. DETEKSI BAHASA: Deteksi bahasa utama yang digunakan pada Judul dan Deskripsi/Caption video di atas.
+   - Jika bahasa Indonesia -> balas dalam bahasa Indonesia yang santai dan natural.
+   - Jika bahasa Inggris -> balas dalam bahasa Inggris yang santai dan natural.
+   - Jika bahasa lain (Spanyol, Jepang, Korea, dll.) -> balas mengikuti bahasa tersebut.
+   - Jika judul/caption hanya berisi emoji atau tidak jelas bahasanya -> gunakan bahasa Inggris.
+2. EMOJI: Sertakan 1–2 emoji yang relevan dan natural.
+3. GAYA: Terdengar seperti komentar manusia asli, bukan robot/AI. Jangan gunakan hashtag (#), jangan mengulang judul video mentah-mentah, dan jangan tambahkan tanda kutip di awal/akhir komentar.
 """
     response = ai_client.models.generate_content(
         model="gemini-3.5-flash-lite",
