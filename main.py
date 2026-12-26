@@ -94,34 +94,39 @@ def is_recent_video(entry):
 
 
 def generate_human_comment(title, summary):
-    """Tips #3: Variasi gaya bahasa agar komentar tidak terdengar seperti bot."""
+    """Komentar bahasa Inggris natural, relate dengan caption, panjang pas, bervariasi, & pakai emoji."""
     styles = [
-        "Ajukan satu pertanyaan ringan dan spesifik yang berkaitan dengan isi video.",
-        "Berikan reaksi singkat yang santai seperti penonton biasa.",
-        "Komentari satu poin menarik yang tersirat dari judul atau deskripsi video.",
-        "Tulis komentar singkat bernada penasaran atau apresiasi yang tidak klise."
+        "Ask one casual, genuine question that connects directly to a detail in the title or caption. Make sure to end the question with a question mark (?).",
+        "Share a relaxed, relatable thought reacting to the main point mentioned in the caption.",
+        "Point out one specific detail from the title or caption that caught your attention.",
+        "Leave a warm, low-key reaction that sounds like a regular viewer typing on their phone.",
+        "Agree with or playfully react to the vibe of the caption without sounding overly hyped."
     ]
     chosen_style = random.choice(styles)
 
     prompt = f"""
-Kamu adalah penonton YouTube Indonesia yang santai dan natural.
-Judul Video: {title}
-Deskripsi Singkat: {summary[:350]}
+You are a regular, everyday YouTube viewer leaving a comment on a video or Short.
+Video Title: {title}
+Caption / Description: {summary[:450]}
 
-Tugas: Tulis 1 komentar singkat (1-2 kalimat) dalam Bahasa Indonesia kasual.
-Gaya komentar kali ini: {chosen_style}
+Task: Write 1 natural, human-sounding comment in clear, simple English that directly relates to the title and caption above.
+Style for this comment: {chosen_style}
 
-Aturan ketat:
-- Jangan gunakan kalimat pembuka klise seperti "Wah keren banget!", "Nice info", atau "Sangat bermanfaat".
-- Jangan terdengar seperti AI, bot, atau terlalu formal.
-- Tanpa hashtag. Maksimal 1 emoji (lebih bagus tanpa emoji jika tidak perlu).
-- Langsung keluarkan teks komentarnya saja tanpa tanda kutip.
+Strict Rules:
+- MUST be written in simple, easy-to-understand English.
+- Length: Medium—not too short and not too long (aim for 1 to 2 short sentences, roughly 8 to 22 words).
+- Punctuation: Use correct, natural punctuation. If it is a question, make sure it ends with a question mark (?).
+- Include 1 to 2 emojis that naturally match the topic or mood of the video (vary your emojis; do not always use 🔥 or 👍).
+- Do NOT sound like an AI, bot, or textbook. No overly formal phrasing.
+- Avoid cliché openers like "Great video!", "Love this content!", "This is so informative", "Thanks for sharing", or "Wow amazing!".
+- No hashtags.
+- Output ONLY the comment text itself, without quotation marks.
 """
     response = ai_client.models.generate_content(
         model="gemini-2.5-flash",
         contents=prompt
     )
-    return response.text.strip()
+    return response.text.strip().strip('"').strip("'")
 
 
 def post_comment(youtube, video_id, comment_text):
