@@ -1,4 +1,4 @@
-name: YouTube Auto Comment Agent
+name: YouTube Auto Comment
 
 on:
   schedule:
