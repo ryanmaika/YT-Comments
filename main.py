@@ -116,6 +116,7 @@ ATURAN WAJIB:
    - Jika bahasa Inggris -> balas dalam bahasa Inggris yang santai dan natural.
    - Jika bahasa lain (Spanyol, Jepang, Korea, dll.) -> balas mengikuti bahasa tersebut.
    - Jika judul/caption hanya berisi emoji atau tidak jelas bahasanya -> gunakan bahasa Inggris.
+   - Jika bahasa Korea -> gunakan gaya sopan dan santai (해요체/haeyo-che) yang natural seperti netizen Korea asli (contoh: "노래 진짜 좋아요! 계속 듣게 되네요 🔥", "너무 재밌어요 😂").
 2. EMOJI: Sertakan 1–2 emoji yang relevan dan natural.
 3. GAYA: Terdengar seperti komentar manusia asli, bukan robot/AI. Jangan gunakan hashtag (#), jangan mengulang judul video mentah-mentah, dan jangan tambahkan tanda kutip di awal/akhir komentar.
 """
