@@ -21,6 +21,11 @@ YT_TOKEN_JSON = os.getenv("YT_TOKEN_JSON")
 ai_client = genai.Client(api_key=GEMINI_API_KEY)
 
 
+def get_today_str():
+    """Mengembalikan string tanggal hari ini dalam UTC (YYYY-MM-DD)."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
 def get_youtube_service():
     if not YT_TOKEN_JSON:
         raise ValueError("Secret YT_TOKEN_JSON tidak ditemukan!")
@@ -37,13 +42,26 @@ def get_youtube_service():
 def load_db():
     if os.path.exists(DB_FILE):
         with open(DB_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {"video_ids": [], "history": []}
+            data = json.load(f)
+            # Pastikan key baru selalu ada (kompatibel dengan file JSON lama)
+            if "channels_today" not in data:
+                data["channels_today"] = {}
+            return data
+    return {"video_ids": [], "history": [], "channels_today": {}}
 
 
 def save_db(db):
     # Simpan maksimal 500 ID terakhir agar file JSON tetap ringan
     db["video_ids"] = db["video_ids"][-500:]
+    
+    # Bersihkan riwayat channel dari hari-hari sebelumnya agar tidak menumpuk
+    today = get_today_str()
+    db["channels_today"] = {
+        ch_id: date_str
+        for ch_id, date_str in db.get("channels_today", {}).items()
+        if date_str == today
+    }
+
     with open(DB_FILE, "w", encoding="utf-8") as f:
         json.dump(db, f, indent=2)
 
@@ -112,11 +130,11 @@ Deskripsi / Caption: {summary[:300]}
 
 ATURAN WAJIB:
 1. DETEKSI BAHASA: Deteksi bahasa utama yang digunakan pada Judul dan Deskripsi/Caption video di atas.
-   - Jika bahasa Indonesia -> balas dalam bahasa Indonesia yang santai dan natural.
-   - Jika bahasa Inggris -> balas dalam bahasa Inggris yang santai dan natural.
-   - Jika bahasa lain (Spanyol, Jepang, Korea, dll.) -> balas mengikuti bahasa tersebut.
-   - Jika judul/caption hanya berisi emoji atau tidak jelas bahasanya -> gunakan bahasa Inggris.
-   - Jika bahasa Korea -> gunakan gaya sopan dan santai (해요체/haeyo-che) yang natural seperti netizen Korea asli (contoh: "노래 진짜 좋아요! 계속 듣게 되네요 🔥", "너무 재밌어요 😂").
+  - Jika bahasa Indonesia -> balas dalam bahasa Indonesia yang santai dan natural.
+  - Jika bahasa Inggris -> balas dalam bahasa Inggris yang santai dan natural.
+  - Jika bahasa lain (Spanyol, Jepang, Korea, dll.) -> balas mengikuti bahasa tersebut.
+  - Jika judul/caption hanya berisi emoji atau tidak jelas bahasanya -> gunakan bahasa Inggris.
+  - Jika bahasa Korea -> gunakan gaya sopan dan santai (해요체/haeyo-che) yang natural seperti netizen Korea asli (contoh: "노래 진짜 좋아요! 계속 듣게 되네요 🔥", "너무 재밌어요 😂").
 2. EMOJI: Sertakan 1–2 emoji yang relevan dan natural.
 3. GAYA: Terdengar seperti komentar manusia asli, bukan robot/AI. Jangan gunakan hashtag (#), jangan mengulang judul video mentah-mentah, dan jangan tambahkan tanda kutip di awal/akhir komentar.
 """
@@ -144,6 +162,7 @@ def post_comment(youtube, video_id, comment_text):
 def main():
     db = load_db()
     youtube = get_youtube_service()
+    today_str = get_today_str()
 
     if not can_comment_now(db):
         print("[Rate Limit] Batas komentar per jam sudah penuh. Selesai.")
@@ -158,6 +177,11 @@ def main():
         if comments_sent_this_run >= MAX_COMMENTS_PER_RUN or not can_comment_now(db):
             print("[Limit] Batas eksekusi/jam tercapai. Berhenti.")
             break
+
+        # Batasi 1 komentar per channel per hari
+        if db["channels_today"].get(ch_id) == today_str:
+            print(f"[Skip] Channel {ch_id} sudah dikomentari hari ini ({today_str}).")
+            continue
 
         rss_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={ch_id}"
         feed = feedparser.parse(rss_url)
@@ -194,6 +218,7 @@ def main():
 
             db["video_ids"].append(video_id)
             db["history"].append(datetime.now(timezone.utc).isoformat())
+            db["channels_today"][ch_id] = today_str  # Catat channel sudah dikomentari hari ini
             comments_sent_this_run += 1
             save_db(db)
         except Exception as e:
