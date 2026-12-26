@@ -107,8 +107,8 @@ def generate_human_comment(title, summary):
     prompt = f"""
 Kamu adalah penonton YouTube yang ramah dan aktif. Tugasmu menulis 1 komentar singkat (1 kalimat natural, maksimal 15 kata) untuk video/Shorts ini.
 
-Judul Video: {video_title}
-Deskripsi / Caption: {video_description[:300]}
+Judul Video: {title}
+Deskripsi / Caption: {summary[:300]}
 
 ATURAN WAJIB:
 1. DETEKSI BAHASA: Deteksi bahasa utama yang digunakan pada Judul dan Deskripsi/Caption video di atas.
