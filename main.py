@@ -8,6 +8,12 @@ from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 from google import genai
+from google.genai import types
+
+try:
+    from youtube_transcript_api import YouTubeTranscriptApi
+except ImportError:
+    YouTubeTranscriptApi = None
 
 # Konfigurasi
 DB_FILE = "commented_videos.json"
@@ -111,36 +117,149 @@ def is_recent_video(entry):
     return age <= timedelta(hours=MAX_VIDEO_AGE_HOURS)
 
 
-def generate_human_comment(title, summary):
-    """Komentar bahasa Inggris natural, relate dengan caption, panjang pas, bervariasi, & pakai emoji."""
+def is_live_or_upcoming(youtube, video_id):
+    """Cek apakah video masih berupa Upcoming Premiere atau sedang Live."""
+    try:
+        res = youtube.videos().list(
+            part="snippet",
+            id=video_id
+        ).execute()
+        items = res.get("items", [])
+        if not items:
+            return False
+        broadcast_status = items[0]["snippet"].get("liveBroadcastContent", "none")
+        return broadcast_status in ("live", "upcoming")
+    except Exception:
+        return False
+
+
+def get_video_transcript(video_id):
+    """Ambil potongan transkrip + timestamp (awal & tengah video) untuk konteks nyata."""
+    if YouTubeTranscriptApi is None:
+        return ""
+
+    try:
+        # Kompatibel dengan youtube-transcript-api versi baru (v1+) maupun lama
+        if hasattr(YouTubeTranscriptApi, "get_transcript"):
+            entries = YouTubeTranscriptApi.get_transcript(
+                video_id, languages=["id", "en", "ko", "ja", "es"]
+            )
+        else:
+            api = YouTubeTranscriptApi()
+            fetched = api.fetch(video_id, languages=["id", "en", "ko", "ja", "es"])
+            entries = [{"start": s.start, "text": s.text} for s in fetched]
+
+        if not entries:
+            return ""
+
+        # Ambil 15 baris pertama + 10 baris di tengah agar hemat token tapi kaya konteks
+        mid = len(entries) // 2
+        sample = entries[:15] + (entries[mid:mid + 10] if len(entries) > 25 else [])
+
+        lines = []
+        for item in sample:
+            sec = int(item["start"])
+            ts = f"{sec // 60:02d}:{sec % 60:02d}"
+            text = item["text"].replace("\n", " ").strip()
+            lines.append(f"[{ts}] {text}")
+
+        return "\n".join(lines)[:1500]
+    except Exception:
+        return ""
+
+
+def get_top_comments(youtube, video_id, max_results=5):
+    """Intip 3-5 komentar teratas untuk membaca vibe dan gaya bahasa audiens channel."""
+    try:
+        res = youtube.commentThreads().list(
+            part="snippet",
+            videoId=video_id,
+            order="relevance",
+            maxResults=max_results,
+            textFormat="plainText"
+        ).execute()
+        comments = []
+        for item in res.get("items", []):
+            text = item["snippet"]["topLevelComment"]["snippet"]["textDisplay"].strip()
+            if text:
+                comments.append(text[:150])
+        return comments
+    except Exception:
+        return []
+
+
+def generate_human_comment(title, summary, transcript="", top_comments=None):
+    """Komentar natural berbasis konteks video, anti-klise AI, dengan gaya acak."""
     styles = [
-        "Ask one casual, genuine question that connects directly to a detail in the title or caption. Make sure to end the question with a question mark (?).",
-        "Share a relaxed, relatable thought reacting to the main point mentioned in the caption.",
-        "Point out one specific detail from the title or caption that caught your attention.",
-        "Leave a warm, low-key reaction that sounds like a regular viewer typing on their phone.",
-        "Agree with or playfully react to the vibe of the caption without sounding overly hyped."
+        "Buat komentar singkat yang relatable atau dry humor yang menyentil pengalaman sehari-hari yang nyambung dengan topik video.",
+        "Soroti satu detail kecil atau poin spesifik dari isi video/judul yang jarang dibahas orang lain.",
+        "Ajukan satu pertanyaan pancingan singkat yang spesifik agar penonton lain ikut nimbrung menjawab.",
+        "Berikan reaksi santai dan jujur seperti penonton biasa yang mengetik cepat lewat HP."
     ]
+
+    # Jika transkrip tersedia, tambahkan peluang gaya Timestamp Reaction (paling ampuh dapat like)
+    if transcript:
+        styles.append(
+            "Buat Timestamp Reaction: pilih SATU momen menarik/lucu/penting dari transkrip, tulis menitnya (contoh format: 01:24 ...) lalu beri reaksi singkat yang natural."
+        )
+
     chosen_style = random.choice(styles)
 
+    # Pengacak format fisik agar tidak punya "sidik jari" yang seragam
+    use_emoji = random.random() < 0.40  # 60% tanpa emoji, 40% maksimal 1 emoji
+    emoji_rule = (
+        "Boleh pakai maksimal 1 emoji yang sangat relevan dan tidak lebay."
+        if use_emoji
+        else "JANGAN gunakan emoji sama sekali."
+    )
+
+    casual_casing = random.random() < 0.55
+    casing_rule = (
+        "Gunakan huruf kecil semua (lowercase) dan tanpa tanda titik di akhir kalimat seperti ketikan santai di HP."
+        if casual_casing
+        else "Gunakan kapitalisasi wajar dan santai, jangan terlalu baku."
+    )
+
+    length_rule = random.choice([
+        "Sangat singkat (4–9 kata saja).",
+        "Singkat dan pas (1 kalimat natural, 10–18 kata)."
+    ])
+
+    transcript_block = f"\nCuplikan Transkrip Video (dengan timestamp):\n{transcript}\n" if transcript else ""
+    comments_block = (
+        "\nContoh vibe komentar penonton lain di video ini (JANGAN menjiplak, cukup baca gaya bahasa & konteksnya):\n- "
+        + "\n- ".join(top_comments) + "\n"
+        if top_comments else ""
+    )
+
     prompt = f"""
-Kamu adalah penonton YouTube yang ramah dan aktif. Tugasmu menulis 1 komentar singkat (1 kalimat natural, maksimal 15 kata) untuk video/Shorts ini.
+Kamu adalah penonton biasa di YouTube yang santai dan jeli (observant). Tugasmu menulis 1 komentar natural untuk video ini.
 
 Judul Video: {title}
 Deskripsi / Caption: {summary[:300]}
+{transcript_block}{comments_block}
+GAYA KOMENTAR YANG HARUS DIPAKAI:
+{chosen_style}
 
 ATURAN WAJIB:
-1. DETEKSI BAHASA: Deteksi bahasa utama yang digunakan pada Judul dan Deskripsi/Caption video di atas.
-  - Jika bahasa Indonesia -> balas dalam bahasa Indonesia yang santai dan natural.
-  - Jika bahasa Inggris -> balas dalam bahasa Inggris yang santai dan natural.
-  - Jika bahasa lain (Spanyol, Jepang, Korea, dll.) -> balas mengikuti bahasa tersebut.
-  - Jika judul/caption hanya berisi emoji atau tidak jelas bahasanya -> gunakan bahasa Inggris.
-  - Jika bahasa Korea -> gunakan gaya sopan dan santai (해요체/haeyo-che) yang natural seperti netizen Korea asli (contoh: "노래 진짜 좋아요! 계속 듣게 되네요 🔥", "너무 재밌어요 😂").
-2. EMOJI: Sertakan 1–2 emoji yang relevan dan natural.
-3. GAYA: Terdengar seperti komentar manusia asli, bukan robot/AI. Jangan gunakan hashtag (#), jangan mengulang judul video mentah-mentah, dan jangan tambahkan tanda kutip di awal/akhir komentar.
+1. DETEKSI BAHASA: Ikuti bahasa utama pada Judul/Transkrip/Komentar penonton lain.
+   - Indonesia -> bahasa sehari-hari santai (boleh pakai singkatan wajar seperti yg, bgt, emg, dll).
+   - Inggris -> casual natural English (seperti komentar asli di Reddit/YouTube).
+   - Korea -> gaya santai sopan (해요체/haeyo-che) yang natural ala netizen Korea.
+   - Bahasa lain -> ikuti bahasa tersebut. Jika tidak jelas -> gunakan bahasa Inggris.
+2. FORMAT FISIK:
+   - Panjang: {length_rule}
+   - Emoji: {emoji_rule}
+   - Ketikan: {casing_rule}
+3. LARANGAN KERAS (ANTI-BOT):
+   - DILARANG memakai kalimat klise pujian seperti "keren banget", "semangat terus", "sangat bermanfaat", "mantap bang", "great video", "thanks for sharing", "ditunggu video selanjutnya".
+   - DILARANG memakai tanda seru (!) berlebihan, hashtag (#), mengulang judul mentah-mentah, atau membungkus jawaban dengan tanda kutip.
+   - Langsung keluarkan teks komentarnya saja tanpa pengantar apa pun.
 """
     response = ai_client.models.generate_content(
         model="gemini-3.5-flash-lite",
-        contents=prompt
+        contents=prompt,
+        config=types.GenerateContentConfig(temperature=0.9)
     )
     return response.text.strip().strip('"').strip("'")
 
@@ -202,6 +321,11 @@ def main():
             db["video_ids"].append(video_id)
             continue
 
+        # Skip jika video masih berupa Upcoming Premiere atau sedang Live
+        if is_live_or_upcoming(youtube, video_id):
+            print(f"[Skip] Video {video_id} masih Live/Upcoming Premiere.")
+            continue
+
         print(f"Video baru: {title} ({video_id})")
 
         # Tips #3: Jeda acak sebelum mengirim komentar (30 - 120 detik)
@@ -210,7 +334,10 @@ def main():
         time.sleep(delay)
 
         try:
-            comment_text = generate_human_comment(title, summary)
+            transcript = get_video_transcript(video_id)
+            top_comments = get_top_comments(youtube, video_id)
+
+            comment_text = generate_human_comment(title, summary, transcript, top_comments)
             print(f"Komentar AI: {comment_text}")
 
             post_comment(youtube, video_id, comment_text)
